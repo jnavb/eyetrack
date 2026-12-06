@@ -1,0 +1,6 @@
+/target
+/runs
+# downloaded or converted by scripts/
+/models/*.onnx
+/models/*.mlmodelc
+/models/parakeet-*

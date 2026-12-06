@@ -1,0 +1,3 @@
+# The prebuilt static ONNX Runtime targets macOS 13.4.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "13.4"
