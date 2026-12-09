@@ -13,6 +13,7 @@ mod overlay;
 mod rex;
 mod speaker;
 mod stt;
+mod teaser;
 mod voice;
 mod windows;
 
@@ -45,6 +46,7 @@ OPTIONS:
   --calibrate       full-screen calibration + validation, then live gaze; saved for --live
   --live            full-screen live gaze with this screen's calibration (runs/calibration-WxHmm.csv)
   --rex             gaze-driven Rex: frames the terminal pane you look at
+  --teaser DIR      with --rex: record a take for the teaser (video, audio, landmarks, events)
   --lips-test       guided recording of your speech vs other voices (runs/lips-*.csv)
   --enroll-voice    record your voice print, so only your voice is typed (runs/voiceprint.json)
   --fov DEG         camera diagonal field of view (Logi Options+ setting)
@@ -66,6 +68,7 @@ struct Args {
     frames: Option<usize>,
     snapshot: Option<PathBuf>,
     record: Option<PathBuf>,
+    teaser: Option<PathBuf>,
     bench_model: bool,
     calibrate: bool,
     live: bool,
@@ -87,6 +90,7 @@ fn parse_args() -> Result<Option<Args>> {
         frames: None,
         snapshot: None,
         record: None,
+        teaser: None,
         bench_model: false,
         calibrate: false,
         live: false,
@@ -116,6 +120,7 @@ fn parse_args() -> Result<Option<Args>> {
             "--calibrate" => a.calibrate = true,
             "--live" => a.live = true,
             "--rex" => a.rex = true,
+            "--teaser" => a.teaser = Some(val()?.into()),
             "--lips-test" => a.lips_test = true,
             "--enroll-voice" => a.enroll_voice = true,
             "--fov" => a.fov = Some(val()?.parse()?),
@@ -518,6 +523,12 @@ fn main() -> Result<()> {
             fov_diag_deg: fov,
             calibration: saved_path,
         };
+        if let Some(dir) = &args.teaser {
+            if !args.rex {
+                bail!("--teaser goes with --rex");
+            }
+            teaser::start(dir, args.fps)?;
+        }
         return if args.lips_test {
             lipstest::run(opts, &args.runs)
         } else {

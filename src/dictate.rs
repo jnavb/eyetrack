@@ -157,12 +157,14 @@ pub fn thread(
                 Ok(e) => {
                     let score = p.score(&e);
                     if !accept(score, p.threshold, job.speech, job.lips) {
+                        crate::teaser::event(Instant::now(), "voice", serde_json::json!({"score": score, "yours": false}));
                         println!(
                             "[{at:.1}s] ✗ not your voice ({score:.2} < {:.2}): nothing typed",
                             p.threshold
                         );
                         continue;
                     }
+                    crate::teaser::event(Instant::now(), "voice", serde_json::json!({"score": score, "yours": true}));
                     println!("[{at:.1}s] voice: yours ({score:.2})");
                 }
                 Err(e) => {
@@ -187,11 +189,13 @@ pub fn thread(
         let short = &job.block_id[job.block_id.len().saturating_sub(6)..];
         let result = match action(&text, &program, continues) {
             Action::Paste(s) => {
+                crate::teaser::event(Instant::now(), "typed", serde_json::json!({"text": s, "block": job.block_id, "onset_ago": job.onset.elapsed().as_secs_f64()}));
                 println!("[{at:.1}s] ✎ {short} ({program}): {text:?} · {secs:.1} s in {ms:.0} ms");
                 last = Some((job.block_id.clone(), Instant::now()));
                 rex::paste(&job.session_id, &job.block_id, &s)
             }
             Action::Enter => {
+                crate::teaser::event(Instant::now(), "enter", serde_json::json!({"block": job.block_id}));
                 println!("[{at:.1}s] ⏎ {short} ({program}): sent");
                 last = None;
                 rex::press_enter(&job.session_id, &job.block_id)

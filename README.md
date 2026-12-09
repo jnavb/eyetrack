@@ -138,6 +138,21 @@ the calibration for `--live`.
   `runs/calibration.csv`, which `--live` refits at start (milliseconds).
 - `--evaluate` refits a saved session, so model changes can be tested without a new session.
 
+## Teaser recording (`--teaser DIR`)
+
+`cargo run --release -- --rex --fps 30 --teaser runs/teaser-take1` records a take while look-and-talk
+runs: `video.mp4` (the frames the tracker processed), `audio.f32` (microphone), `frames.jsonl` (per
+frame: time, 478 landmarks, blink, lip gap, gaze) and `events.jsonl` (speech, pane, voice check, typed
+text), all on one clock. Ctrl-C stops it.
+
+- `scripts/teaser-media.sh DIR` joins video and audio into `DIR/take.mp4`.
+- Depth: [Depth Pro 2](https://github.com/apple-aiml-research/ml-depth-pro-2) (weights are for
+  research use; this is a non-commercial demo), e.g.
+  `uv run depth-pro-2 predict -i DIR/video.mp4 -o DIR/depth-s -m depthpro2-s --save-png16`
+  (about 2.5 s a frame at 1080p on an M3 Pro).
+- `uv run scripts/teaser-render.py DIR CLIP DEPTH16_DIR START_FRAME OUT.mp4` draws the depth
+  (magma, lit) with green "eye" and red "mouth" boxes. `--stills N` for a few PNGs first.
+
 ## Things worth knowing
 
 - **Licence:** the UniGaze weights are ModelGo MG-NC-RAI-2.0, **non-commercial**.

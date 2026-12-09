@@ -361,6 +361,7 @@ fn run(
             eprintln!("microphone: no audio for 2 s");
             continue;
         };
+        crate::teaser::audio(t_end, rate, &mono);
         resampler.push(&mono, &mut pending);
         // `pending` ends at about `t_end`: time its chunks backwards from there.
         let mut start = 0;

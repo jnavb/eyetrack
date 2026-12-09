@@ -24,6 +24,7 @@ use crate::gaze::{GazeNet, Intrinsics};
 use crate::imgops::Bgra;
 use crate::overlay::Overlay;
 use crate::rex::{self, Layout};
+use crate::teaser;
 use crate::voice::{self, VoiceEvent};
 use crate::windows;
 
@@ -366,6 +367,7 @@ pub(crate) fn gaze_thread(
         let face = tracker.process(img)?;
         let mut point = None;
         let mut mouth = None;
+        let mut info = serde_json::json!({"face": null});
         if let Some(face) = face {
             let d = |a: usize, b: usize| {
                 let (p, q) = (face.xy(a), face.xy(b));
@@ -377,9 +379,32 @@ pub(crate) fn gaze_thread(
                 shape: MOUTH_PAIRS.map(|(a, b)| d(a, b) / scale),
             });
             let f = extractor.extract(&face);
+            if teaser::active() {
+                let r1 = |x: f32| (x * 10.0).round() / 10.0;
+                info = serde_json::json!({
+                    "face": face.points.iter().map(|p| [r1(p[0]), r1(p[1])]).collect::<Vec<_>>(),
+                    "blink": f.blink,
+                    "lip": (d(13, 14) / scale * 1000.0).round() / 1000.0,
+                });
+            }
             if !f.blink {
                 let intrinsics = Intrinsics::from_fov(frame.width, frame.height, opts.fov_diag_deg);
                 let g = net.estimate(img, &face, &f.pose, &intrinsics)?;
+                if teaser::active() {
+                    let project = |p: nalgebra::Vector3<f64>| {
+                        let r = |x: f64| (x * 10.0).round() / 10.0;
+                        [r((p.x / p.z) * intrinsics.f + intrinsics.cx), r((p.y / p.z) * intrinsics.f + intrinsics.cy)]
+                    };
+                    let end = g.origin + g.direction(g.pitchyaw) * 250.0;
+                    if let Some(o) = info.as_object_mut() {
+                        o.insert("gaze".into(), serde_json::json!({
+                            "pitch": g.pitchyaw[0].to_degrees(),
+                            "yaw": g.pitchyaw[1].to_degrees(),
+                            "origin": project(g.origin),
+                            "end": if end.z > 50.0 { serde_json::json!(project(end)) } else { serde_json::Value::Null },
+                        }));
+                    }
+                }
                 let o = Obs::new(&f, &g);
                 let mm = selection.model.predict(&o);
                 let t = captured.duration_since(start).as_secs_f64();
@@ -391,7 +416,15 @@ pub(crate) fn gaze_thread(
                     raw: to_pt(mm),
                     pt_per_deg: o.origin[2] * 1f64.to_radians().tan() * pt_per_mm,
                 });
+                if let (Some(o), Some(p)) = (info.as_object_mut(), &point) {
+                    let r = |x: f64| x.round();
+                    o.insert("screen".into(), serde_json::json!([r(p.pt[0]), r(p.pt[1])]));
+                    o.insert("screen_raw".into(), serde_json::json!([r(p.raw[0]), r(p.raw[1])]));
+                }
             }
+        }
+        if teaser::active() {
+            teaser::frame(captured, frame.seq, frame.width, frame.height, &frame.data, info);
         }
         cam.recycle(frame);
         for msg in [mouth, point.map(FaceMsg::Gaze)].into_iter().flatten() {
@@ -652,12 +685,21 @@ pub fn run(opts: Options) -> Result<()> {
         while let Ok(ev) = vrx.try_recv() {
             match ev {
                 VoiceEvent::Start { onset } => {
+                    teaser::event(onset, "speech_start", serde_json::json!({}));
                     speaking = true;
                     pending = Some(onset);
                     heard_after = now.saturating_duration_since(onset);
                 }
-                VoiceEvent::Level { .. } => {}
+                VoiceEvent::Level { t, prob, rms } => {
+                    if teaser::active() {
+                        teaser::event(t, "level", serde_json::json!({
+                            "prob": (prob * 1000.0).round() / 1000.0,
+                            "rms": (rms * 10000.0).round() / 10000.0,
+                        }));
+                    }
+                }
                 VoiceEvent::End { onset, end, audio } => {
+                    teaser::event(end, "speech_end", serde_json::json!({}));
                     speaking = false;
                     let lips = mouth
                         .activity(onset - LIPS_BEFORE, end)
@@ -746,6 +788,7 @@ pub fn run(opts: Options) -> Result<()> {
                 }
                 Decision::NotLooking => "not looking at Rex: ignored".into(),
             };
+            teaser::event(now, "decision", serde_json::json!({"onset_ago": now.saturating_duration_since(onset).as_secs_f64(), "what": what}));
             println!(
                 "[{:.1}s] speech → {what} · {lips_txt} · heard after {:.0} ms, decided after {:.0} ms",
                 secs(onset),
@@ -771,6 +814,10 @@ pub fn run(opts: Options) -> Result<()> {
         overlay.show(selector.current.as_ref().map(|h| h.rect));
         let id = selector.current.as_ref().map(|h| h.block_id.clone());
         if id != shown {
+            teaser::event(now, "pane", match &selector.current {
+                Some(h) => serde_json::json!({"block": h.block_id, "label": h.label, "rect": h.rect}),
+                None => serde_json::json!({"block": null}),
+            });
             match &selector.current {
                 Some(h) => println!("looking at {}", pane_name(&h.block_id, &h.label)),
                 None => println!("not looking at Rex"),
