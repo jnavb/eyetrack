@@ -150,6 +150,9 @@ text), all on one clock. Ctrl-C stops it.
   research use; this is a non-commercial demo), e.g.
   `uv run depth-pro-2 predict -i DIR/video.mp4 -o DIR/depth-s -m depthpro2-s --save-png16`
   (about 2.5 s a frame at 1080p on an M3 Pro).
+- `scripts/teaser-live.sh`: live depth from the camera with the saved look (`teaser/look.json`), in Apple's
+  demo app (local branch `live-look` of the Depth Pro 2 clone, which adds palettes, curves, shading and
+  views on keys; changes are saved back to the file).
 - `uv run scripts/teaser-render.py DIR CLIP DEPTH16_DIR START_FRAME OUT.mp4` draws the depth
   (magma, lit) with green "eye" and red "mouth" boxes. `--stills N` for a few PNGs first.
 

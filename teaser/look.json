@@ -1,0 +1,11 @@
+{
+  "blend" : 0.6,
+  "curve" : "linear",
+  "farScale" : 0.83,
+  "gamma" : 1,
+  "invert" : false,
+  "nearScale" : 0.2,
+  "palette" : "magma",
+  "shading" : 0,
+  "view" : "depth"
+}
