@@ -5,9 +5,17 @@
 """Composite a --teaser take: footage blended with its Depth Pro 2 depth, plus the tracker's
 detections (green boxes on the eyes, red on the mouth). No text on screen.
 
-uv run scripts/teaser-render.py TAKE_DIR CLIP.mp4 DEPTH16_DIR START_FRAME OUT.mp4 [--stills N]
+uv run scripts/teaser-render.py TAKE_DIR CLIP.mp4 DEPTH16_DIR START_FRAME OUT.mp4 --metres-scale S
+    [--look teaser/look.json] [--no-boxes] [--stills N]
 
 START_FRAME: the clip's first frame as a line number (0-based) of TAKE_DIR/frames.jsonl.
+--metres-scale: Depth Pro 2 prints it per video ("16-bit PNG: depth in meters = S / value").
+--look: the live app's saved look (palette, curve, range, gamma, shading, view), with the colour
+range fitted as the app fits it: 5th to 95th percentile of the scene's depth over the first second,
+times the look's near and far scales.
+
+One output frame per camera frame, written at the clip's nominal rate: run
+scripts/teaser-retime.py on the result for real speed.
 """
 import argparse
 import json
@@ -26,11 +34,44 @@ EYES = [
 MAGMA = (colormaps["magma"](np.linspace(0, 1, 256))[:, :3][:, ::-1] * 255).astype(np.uint8)  # BGR
 
 
+METRES_SCALE = 32096.44  # replaced by --metres-scale
+
+
+def metres_of(png16: np.ndarray) -> np.ndarray:
+    with np.errstate(divide="ignore"):
+        return np.where(png16 > 0, METRES_SCALE / png16.astype(np.float32), np.inf)
+
+
+def scene_range(png16: np.ndarray) -> tuple[float, float]:
+    """5th and 95th percentile of the depth, sampled every 8 pixels (as the live app does)."""
+    m = metres_of(png16[::8, ::8])
+    m = m[np.isfinite(m)]
+    return float(np.percentile(m, 5)), float(np.percentile(m, 95))
+
+
+def look_colour(metres: np.ndarray, look: dict, near: float, far: float) -> np.ndarray:
+    """The live app's colouring (Render.swift), in BGR."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        if look["curve"] == "inverse":
+            t = (1 / metres - 1 / far) / (1 / near - 1 / far)
+        elif look["curve"] == "linear":
+            t = 1 - (metres - near) / (far - near)
+        else:
+            t = 1 - np.log(metres / near) / np.log(far / near)
+    t = np.clip(np.nan_to_num(t, nan=0.0, posinf=0.0, neginf=0.0), 0, 1)
+    if look.get("invert"):
+        t = 1 - t
+    t = t ** look.get("gamma", 1)
+    name = {"grey": "gray"}.get(look["palette"], look["palette"])
+    lut = (colormaps[name](np.linspace(0, 1, 256))[:, :3][:, ::-1] * 255).astype(np.uint8)
+    return lut[(t * 255).astype(np.uint8)]
+
+
 def depth_colour(png16: np.ndarray, near: float, far: float) -> tuple[np.ndarray, np.ndarray]:
     """Inverse depth (16-bit) → magma image and depth in metres. The scale is linear in inverse
     depth, like the model's own output: the face gets most of the colours, the room stays dim."""
+    metres = metres_of(png16)
     with np.errstate(divide="ignore"):
-        metres = np.where(png16 > 0, 32096.44 / png16.astype(np.float32), np.inf)
         k = (1 / metres - 1 / far) / (1 / near - 1 / far)
     k = np.clip(k, 0, 1) ** 1.3
     return MAGMA[(k * 255).astype(np.uint8)], metres
@@ -95,7 +136,13 @@ def main() -> None:
     ap.add_argument("--range", type=float, default=2.5, help="metres behind the nose where the colours reach black")
     ap.add_argument("--no-shade", dest="shade", action="store_false", help="flat depth colours")
     ap.add_argument("--stills", type=int, default=0, help="only save N stills as PNG")
+    ap.add_argument("--metres-scale", type=float, required=True, help="S in Depth Pro 2's 'depth in meters = S / value'")
+    ap.add_argument("--look", type=Path, help="the live app's look.json")
+    ap.add_argument("--no-boxes", dest="boxes", action="store_false", help="depth only, no eye and mouth boxes")
     a = ap.parse_args()
+    global METRES_SCALE
+    METRES_SCALE = a.metres_scale
+    look = json.loads(a.look.read_text()) if a.look else None
 
     lines = (a.take / "frames.jsonl").read_text().splitlines()
     depths = sorted(a.depth.glob("*.png"))
@@ -113,6 +160,14 @@ def main() -> None:
             stdin=subprocess.PIPE,
         )
     ref, smooth = 0.65, None
+    if look:
+        # The app's calibration: percentile range over the first second, averaged in log space.
+        ranges = [scene_range(cv2.imread(str(p), cv2.IMREAD_UNCHANGED)) for p in depths[: int(fps)]]
+        near0, far0 = (float(np.exp(np.mean(np.log(v)))) for v in zip(*ranges))
+        far_l = max(far0 * look["farScale"], near0 * look["nearScale"] * 1.01)
+        near_l = min(near0 * look["nearScale"], far_l / 1.01)
+        print(f"look: scene {near0:.2f}–{far0:.2f} m → colours {near_l:.2f}–{far_l:.2f} m, "
+              f"{look['palette']}, {look['curve']}")
     for i in range(n):
         ok, frame = cap.read()
         if not ok:
@@ -128,15 +183,21 @@ def main() -> None:
         if info.get("face"):
             x, y = (int(v) for v in info["face"][1])
             if 0 <= y < png.shape[0] and 0 <= x < png.shape[1] and png[y, x] > 0:
-                nose = 32096.44 / float(png[y, x])
+                nose = METRES_SCALE / float(png[y, x])
         ref = nose if nose else (ref if i else 0.65)
-        colour, metres = depth_colour(png, ref - 0.03, ref + a.range)
+        if look:
+            metres = metres_of(png)
+            colour = look_colour(metres, look, near_l, far_l)
+            a.shade = look.get("shading", 0) > 0
+            a.mix = look["blend"] if look["view"] == "blend" else 1.0
+        else:
+            colour, metres = depth_colour(png, ref - 0.03, ref + a.range)
         if a.shade:
             m = np.where(np.isfinite(metres), metres, 0).astype(np.float32)
             smooth = m if smooth is None else cv2.addWeighted(smooth, 0.6, m, 0.4, 0)
             colour = shade(colour, smooth, 1451.6 * frame.shape[1] / 1920)
         base = cv2.addWeighted(frame, 1 - a.mix, colour, a.mix, 0)
-        out = draw(base.copy(), info)
+        out = draw(base.copy(), info) if a.boxes else base
         if a.stills:
             cv2.imwrite(str(a.out.with_name(f"{a.out.stem}-{i:03d}.png")), out)
         else:
