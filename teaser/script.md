@@ -39,4 +39,7 @@ Rules that keep it working:
 
 ## After
 
-`scripts/teaser-media.sh runs/teaser-takeN` joins video and audio into `take.mp4` to check the take.
+`scripts/teaser-media.sh runs/teaser-takeN` joins video and audio into `take.mp4` to check the take. The screen is
+recorded too (`screen.mp4`); `sync.json` says how it lines up with the camera.
+
+Light the face: in a dim room the MX Brio drops to about 20 fps.

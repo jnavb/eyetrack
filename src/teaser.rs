@@ -6,7 +6,11 @@
 //!   gaze angles and the gaze ray projected into the image;
 //! - `events.jsonl`: speech probability, speech start/end, pane under the gaze, focus decisions,
 //!   voice check and the typed text;
-//! - `audio.f32` + `audio.json`: the microphone (mono, native rate, f32 little-endian).
+//! - `audio.f32` + `audio.json`: the microphone (mono, native rate, f32 little-endian);
+//! - `screen.mp4` + `screen.log`: the main display at 30 fps (ffmpeg, 2560 px wide, no cursor).
+//!   ffmpeg stamps its frames with the system uptime clock, the one `Instant` uses, and logs the
+//!   first one (`start:` in `screen.log`); `clock.json` holds that clock at the recording's start,
+//!   so the screen lines up with the rest to the millisecond.
 //!
 //! Times are seconds since the recording started. `scripts/teaser-media.sh` turns the audio into
 //! WAV and muxes it with the video.
@@ -58,7 +62,58 @@ pub fn start(dir: &Path, fps: f64) -> Result<()> {
     };
     REC.set(rec)
         .map_err(|_| anyhow::anyhow!("teaser recording already started"))?;
+    let start = REC.get().unwrap().start;
+    let uptime = uptime_secs() - start.elapsed().as_secs_f64();
+    std::fs::write(dir.join("clock.json"), json!({"uptime_at_start": uptime}).to_string())?;
+    match spawn_screen(dir) {
+        Ok(()) => println!("teaser: recording the screen too"),
+        Err(e) => eprintln!("teaser: no screen recording: {e:#}"),
+    }
     println!("teaser: recording into {}", dir.display());
+    Ok(())
+}
+
+/// The system uptime clock (mach_absolute_time) in seconds: what `Instant` and ffmpeg's screen
+/// capture timestamps both count.
+fn uptime_secs() -> f64 {
+    #[repr(C)]
+    struct Timebase {
+        numer: u32,
+        denom: u32,
+    }
+    unsafe extern "C" {
+        fn mach_absolute_time() -> u64;
+        fn mach_timebase_info(info: *mut Timebase) -> i32;
+    }
+    let mut tb = Timebase { numer: 0, denom: 0 };
+    // SAFETY: plain system calls; `tb` is a valid out-pointer.
+    let ticks = unsafe {
+        mach_timebase_info(&mut tb);
+        mach_absolute_time()
+    };
+    ticks as f64 * tb.numer as f64 / tb.denom as f64 / 1e9
+}
+
+/// Record the main display with ffmpeg. It stays in our process group, so the Ctrl-C that stops the
+/// take reaches it too and it finishes the file; a 15-minute limit stops a forgotten one.
+fn spawn_screen(dir: &Path) -> Result<()> {
+    let log = File::create(dir.join("screen.log"))?;
+    Command::new("ffmpeg")
+        .args(["-hide_banner", "-nostdin", "-y"])
+        .args(["-f", "avfoundation", "-framerate", "30", "-capture_cursor", "0"])
+        .args(["-pixel_format", "nv12", "-i", "Capture screen 0", "-t", "900"])
+        // Scaling a 6K screen on the CPU takes ~1.4 cores and slows tracking; on the GPU ~0.1.
+        .args(["-init_hw_device", "videotoolbox=vt", "-filter_hw_device", "vt"])
+        .args(["-vf", "hwupload,scale_vt=w=2560:h=-2,hwdownload,format=nv12"])
+        .args(["-fps_mode", "cfr", "-r", "30"])
+        .args(["-c:v", "h264_videotoolbox", "-b:v", "20M"])
+        .args(["-movflags", "frag_keyframe+empty_moov"])
+        .arg(dir.join("screen.mp4"))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(log)
+        .spawn()
+        .context("starting ffmpeg for the screen")?;
     Ok(())
 }
 

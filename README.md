@@ -143,9 +143,11 @@ the calibration for `--live`.
 `cargo run --release -- --rex --fps 30 --teaser runs/teaser-take1` records a take while look-and-talk
 runs: `video.mp4` (the frames the tracker processed), `audio.f32` (microphone), `frames.jsonl` (per
 frame: time, 478 landmarks, blink, lip gap, gaze) and `events.jsonl` (speech, pane, voice check, typed
-text), all on one clock. Ctrl-C stops it.
+text), all on one clock, plus `screen.mp4`, the main display at 30 fps, lined up with the rest through
+the system uptime clock. Ctrl-C stops it.
 
-- `scripts/teaser-media.sh DIR` joins video and audio into `DIR/take.mp4`.
+- `scripts/teaser-media.sh DIR` joins video and audio into `DIR/take.mp4` and writes `DIR/sync.json`
+  (when camera, audio and screen start on the take's clock).
 - Depth: [Depth Pro 2](https://github.com/apple-aiml-research/ml-depth-pro-2) (weights are for
   research use; this is a non-commercial demo), e.g.
   `uv run depth-pro-2 predict -i DIR/video.mp4 -o DIR/depth-s -m depthpro2-s --save-png16`

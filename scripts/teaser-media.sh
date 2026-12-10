@@ -14,3 +14,11 @@ ffmpeg -hide_banner -loglevel error -y -i "$dir/video.mp4" -ss "$offset" -i "$di
 frames=$(wc -l < "$dir/frames.jsonl" | tr -d ' ')
 span=$(tail -1 "$dir/frames.jsonl" | python3 -c "import json,sys; print(json.load(sys.stdin)['t'] - $v0)")
 echo "take.mp4: $frames frames over ${span}s ($(python3 -c "print(round(($frames-1)/$span,1))") fps real), audio offset ${offset}s"
+# Screen: its first frame on the take's clock, from ffmpeg's uptime timestamp and clock.json.
+if [ -f "$dir/screen.mp4" ] && [ -f "$dir/clock.json" ]; then
+    s0=$(sed -n 's/.*Duration: N\/A, start: \([0-9.]*\).*/\1/p' "$dir/screen.log" | head -1)
+    up=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["uptime_at_start"])' "$dir/clock.json")
+    screen_t0=$(python3 -c "print(round($s0 - $up, 3))")
+    python3 -c "import json; json.dump({'camera_t0': $v0, 'audio_t0': $t0, 'screen_t0': $screen_t0}, open('$dir/sync.json', 'w'))"
+    echo "screen.mp4 starts at ${screen_t0}s on the take's clock (camera at ${v0}s): sync.json"
+fi
