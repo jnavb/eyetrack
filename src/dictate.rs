@@ -4,7 +4,10 @@
 //! Rules (hands-free, nothing runs by accident):
 //! - Text is pasted, never followed by Enter.
 //! - Saying just "send" (or "send it", "submit") presses Enter, but only in an agent's pane
-//!   (Claude Code and the like); in a shell, Enter is never pressed for you.
+//!   (Claude Code and the like); in a shell, Enter is never pressed for you. A sentence that ends
+//!   in its own "Send." is typed and then sent.
+//! - Enter goes to the pane that last got text (within `SEND_WITHIN`), wherever you look while
+//!   saying "send".
 //! - Consecutive utterances into the same pane are joined with a space.
 
 use std::path::{Path, PathBuf};
@@ -29,7 +32,13 @@ pub struct Job {
     pub speech: Duration,
     /// Lip activity over the whole utterance (None if the face was not seen).
     pub lips: Option<f64>,
+    /// Not aimed at a pane (you looked away), short, and soon after text was typed: only a "send"
+    /// is acted on, and nothing is typed.
+    pub send_only: bool,
 }
+
+/// "send" presses Enter in the pane that last got text if that was this recent.
+const SEND_WITHIN: Duration = Duration::from_secs(15);
 
 /// Below this much speech, a voice embedding is unreliable: own short words ("hello", "send")
 /// scored 0.27–0.50 against a print that long sentences match at 0.64–0.88.
@@ -73,6 +82,10 @@ const SEND_WORDS: &[&str] = &[
     "submit it",
 ];
 
+/// A lone utterance that Parakeet makes of "send" (seen in takes: "Sand.", "Second."). Only a whole
+/// utterance counts, never the end of a sentence.
+const MISHEARD_SEND: &[&str] = &["sand", "second", "sense", "sends", "sent sent", "send send"];
+
 /// A following utterance within this time continues the same text (joined with a space).
 const CONTINUE_WITHIN: Duration = Duration::from_secs(120);
 
@@ -80,6 +93,8 @@ const CONTINUE_WITHIN: Duration = Duration::from_secs(120);
 pub enum Action {
     Paste(String),
     Enter,
+    /// A sentence that ended in its own "Send.": type the rest, then press Enter.
+    PasteThenEnter(String),
     /// "send" in a pane that is not an agent's: refused.
     RefuseEnter,
     Nothing,
@@ -87,28 +102,38 @@ pub enum Action {
 
 /// What to do with a transcript in a pane running `program`; `continues` if the last text typed
 /// into this pane was recent and not yet sent.
-pub fn action(text: &str, program: &str, continues: bool) -> Action {
+fn normalize(text: &str) -> String {
     let words: String = text
         .to_lowercase()
         .chars()
         .filter(|c| c.is_alphanumeric() || c.is_whitespace())
         .collect();
-    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+pub fn action(text: &str, program: &str, continues: bool) -> Action {
+    let words = normalize(text);
     if words.is_empty() {
         return Action::Nothing;
     }
-    if SEND_WORDS.contains(&words.as_str()) {
-        return if AGENTS.contains(&program) {
-            Action::Enter
+    let agent = AGENTS.contains(&program);
+    if SEND_WORDS.contains(&words.as_str()) || MISHEARD_SEND.contains(&words.as_str()) {
+        return if agent { Action::Enter } else { Action::RefuseEnter };
+    }
+    let join = |t: &str| if continues { format!(" {t}") } else { t.to_string() };
+    // "Make a plan for that? Send.": the last sentence is a send word on its own.
+    let body = text.trim_end_matches(|c: char| matches!(c, '.' | '!' | '?') || c.is_whitespace());
+    if let Some(i) = body.rfind(['.', '!', '?'])
+        && SEND_WORDS.contains(&normalize(&body[i + 1..]).as_str())
+    {
+        let head = body[..=i].trim();
+        return if agent {
+            Action::PasteThenEnter(join(head))
         } else {
-            Action::RefuseEnter
+            Action::Paste(join(head))
         };
     }
-    Action::Paste(if continues {
-        format!(" {text}")
-    } else {
-        text.to_string()
-    })
+    Action::Paste(join(text))
 }
 
 pub fn voiceprint_path(runs: &Path) -> PathBuf {
@@ -182,17 +207,45 @@ pub fn thread(
             }
         };
         let ms = t.elapsed().as_secs_f64() * 1000.0;
-        let program = rex::foreground(&job.session_id, &job.block_id).unwrap_or_default();
+        // "send" goes to the pane that last got text, if recent, wherever you looked.
+        let recent = last
+            .as_ref()
+            .filter(|(_, when)| when.elapsed() < SEND_WITHIN)
+            .map(|(b, _)| b.clone());
+        let mut job = job;
+        let mut program = rex::foreground(&job.session_id, &job.block_id).unwrap_or_default();
         let continues = last
             .as_ref()
             .is_some_and(|(b, when)| *b == job.block_id && when.elapsed() < CONTINUE_WITHIN);
+        let mut todo = action(&text, &program, continues);
+        let is_send = matches!(todo, Action::Enter | Action::RefuseEnter);
+        if job.send_only && !is_send {
+            println!("[{at:.1}s] not looking at a pane: {text:?} ignored");
+            continue;
+        }
+        if is_send && let Some(b) = recent.filter(|b| *b != job.block_id) {
+            job.block_id = b;
+            program = rex::foreground(&job.session_id, &job.block_id).unwrap_or_default();
+            todo = action(&text, &program, false);
+        }
         let short = &job.block_id[job.block_id.len().saturating_sub(6)..];
-        let result = match action(&text, &program, continues) {
+        let result = match todo {
             Action::Paste(s) => {
                 crate::teaser::event(Instant::now(), "typed", serde_json::json!({"text": s, "block": job.block_id, "onset_ago": job.onset.elapsed().as_secs_f64()}));
                 println!("[{at:.1}s] ✎ {short} ({program}): {text:?} · {secs:.1} s in {ms:.0} ms");
                 last = Some((job.block_id.clone(), Instant::now()));
                 rex::paste(&job.session_id, &job.block_id, &s)
+            }
+            Action::PasteThenEnter(s) => {
+                crate::teaser::event(Instant::now(), "typed", serde_json::json!({"text": s, "block": job.block_id, "onset_ago": job.onset.elapsed().as_secs_f64()}));
+                println!("[{at:.1}s] ✎⏎ {short} ({program}): {text:?} · {secs:.1} s in {ms:.0} ms");
+                last = None;
+                rex::paste(&job.session_id, &job.block_id, &s).and_then(|()| {
+                    // Let the pasted text arrive before Enter.
+                    std::thread::sleep(Duration::from_millis(150));
+                    crate::teaser::event(Instant::now(), "enter", serde_json::json!({"block": job.block_id}));
+                    rex::press_enter(&job.session_id, &job.block_id)
+                })
             }
             Action::Enter => {
                 crate::teaser::event(Instant::now(), "enter", serde_json::json!({"block": job.block_id}));
@@ -233,6 +286,37 @@ mod tests {
         );
         assert_eq!(action(" . ", "claude", false), Action::Nothing);
         assert_eq!(action("Sent.", "claude", false), Action::Enter);
+        // Mishearings of a lone "send", seen in takes; only when alone.
+        assert_eq!(action("Sand.", "claude", false), Action::Enter);
+        assert_eq!(action("Second.", "claude", false), Action::Enter);
+        assert_eq!(
+            action("Take the second.", "claude", false),
+            Action::Paste("Take the second.".into())
+        );
+        // A trailing "Send." of its own sends the rest.
+        assert_eq!(
+            action("Okay, can you make a plan for that? Send.", "claude", false),
+            Action::PasteThenEnter("Okay, can you make a plan for that?".into())
+        );
+        assert_eq!(
+            action("Fix the tests. Send it.", "claude", true),
+            Action::PasteThenEnter(" Fix the tests.".into())
+        );
+        // In a shell the rest is typed but never sent.
+        assert_eq!(
+            action("Run the build. Send.", "fish", false),
+            Action::Paste("Run the build.".into())
+        );
+        // "send" inside a sentence is just a word.
+        assert_eq!(
+            action("What does the webhook send?", "claude", false),
+            Action::Paste("What does the webhook send?".into())
+        );
+        // A misheard word at the end of a sentence is not a send.
+        assert_eq!(
+            action("Pick the first. Second.", "claude", false),
+            Action::Paste("Pick the first. Second.".into())
+        );
     }
 
     #[test]

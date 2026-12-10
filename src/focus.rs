@@ -497,6 +497,13 @@ const LIPS_SPEAKING: f64 = 0.0018;
 const LIPS_BEFORE: Duration = Duration::from_millis(200);
 /// The latest the focus decision waits after the onset, for more lip movement to judge.
 const DECIDE_AFTER: Duration = Duration::from_millis(500);
+/// Speech that starts within this long after the end of speech typed into a pane goes to that
+/// pane too, wherever you look: a pause to think doesn't move the rest of the sentence.
+const CONTINUE_GAP: Duration = Duration::from_millis(1500);
+/// A short utterance (under `SEND_ONLY_SPEECH`) while looking at no pane, this soon after typing,
+/// goes to dictation as a possible "send".
+const SEND_ONLY_WITHIN: Duration = Duration::from_secs(15);
+const SEND_ONLY_SPEECH: Duration = Duration::from_millis(1500);
 /// Share of the look-back window the gaze must have spent on one pane.
 const MIN_SHARE: f64 = 0.5;
 
@@ -600,7 +607,11 @@ pub fn run(opts: Options) -> Result<()> {
     let mut speaking = false;
     let mut pending: Option<Instant> = None;
     // The pane an utterance (by its onset) is aimed at, once decided; and an ended utterance.
-    let mut armed: Option<(Instant, String, String)> = None;
+    // The pane an utterance (by its onset) is aimed at: (onset, block, session, label, send only).
+    let mut armed: Option<(Instant, String, String, String, bool)> = None;
+    // Where the last utterance typed into a pane went, and when it ended: speech that resumes
+    // within CONTINUE_GAP goes there too, and a short one said while looking away may be "send".
+    let mut last_aimed: Option<(Instant, String, String, String)> = None;
     let mut finished: Option<(Instant, Instant, Vec<f32>)> = None;
     let mut heard_after = Duration::ZERO;
     let mut selector = Selector::new(SelectorParams::default());
@@ -714,17 +725,25 @@ pub fn run(opts: Options) -> Result<()> {
                 }
             }
         }
-        // Decide as soon as the lips clearly move; otherwise give them until DECIDE_AFTER (or the
-        // end of the speech) to show some movement.
+        // Decide as soon as the lips clearly move; at DECIDE_AFTER if they move at all. If they
+        // still look still then, wait for the end of the speech and judge all of it: an "mm" or
+        // a breath before the words must not throw the sentence away. The pane is the one looked
+        // at around the onset either way, wherever the eyes go while speaking.
         let lips_so_far = pending.and_then(|o| mouth.activity(o - LIPS_BEFORE, now));
         if let Some(onset) = pending
             && (lips_so_far.is_some_and(|a| a >= LIPS_SURE)
-                || now >= onset + DECIDE_AFTER
+                || (now >= onset + DECIDE_AFTER && lips_so_far.is_some_and(|a| a >= LIPS_SPEAKING))
                 || !speaking)
         {
             pending = None;
-            let lips = mouth.activity(onset - LIPS_BEFORE, now.min(onset + DECIDE_AFTER));
-            let target = history.dominant(onset - LOOK_BEFORE, onset + LOOK_AFTER);
+            let lips = mouth.activity(onset - LIPS_BEFORE, now);
+            let resumed = last_aimed
+                .as_ref()
+                .filter(|(end, ..)| onset.saturating_duration_since(*end) < CONTINUE_GAP);
+            let target = match resumed {
+                Some((_, block, _, label)) => Some(((block.clone(), label.clone()), 1.0)),
+                None => history.dominant(onset - LOOK_BEFORE, onset + LOOK_AFTER),
+            };
             let focused = layout
                 .lock()
                 .unwrap()
@@ -737,15 +756,26 @@ pub fn run(opts: Options) -> Result<()> {
                     .map_or(String::new(), |b| format!(", ×{:.1} quiet", a / b));
                 format!("lips {a:.4}{base}")
             });
-            if let Decision::Focus { block_id, .. } | Decision::AlreadyFocused { block_id, .. } =
-                &decision
+            if let Decision::Focus {
+                block_id, label, ..
+            }
+            | Decision::AlreadyFocused { block_id, label } = &decision
                 && let Some(session) = layout
                     .lock()
                     .unwrap()
                     .as_ref()
                     .map(|l| l.session_id.clone())
             {
-                armed = Some((onset, block_id.clone(), session));
+                armed = Some((onset, block_id.clone(), session, label.clone(), false));
+            }
+            // Looking away (at the camera, say) but speaking soon after typing into a pane: it
+            // may be "send"; dictation only acts on that.
+            if matches!(decision, Decision::NotLooking | Decision::NoClearPane { .. })
+                && lips.is_some_and(|a| a >= LIPS_SPEAKING)
+                && let Some((end, block, session, label)) = &last_aimed
+                && onset.saturating_duration_since(*end) < SEND_ONLY_WITHIN
+            {
+                armed = Some((onset, block.clone(), session.clone(), label.clone(), true));
             }
             let what = match &decision {
                 Decision::Focus {
@@ -800,7 +830,13 @@ pub fn run(opts: Options) -> Result<()> {
         if let Some((onset, end, audio)) = finished.take() {
             if pending == Some(onset) {
                 finished = Some((onset, end, audio));
-            } else if let Some((_, block_id, session_id)) = armed.take_if(|(o, _, _)| *o == onset) {
+            } else if let Some((_, block_id, session_id, label, send_only)) =
+                armed.take_if(|a| a.0 == onset)
+                && (!send_only || end - onset < SEND_ONLY_SPEECH)
+            {
+                if !send_only {
+                    last_aimed = Some((end, block_id.clone(), session_id.clone(), label));
+                }
                 let _ = jtx.send(dictate::Job {
                     session_id,
                     block_id,
@@ -808,6 +844,7 @@ pub fn run(opts: Options) -> Result<()> {
                     onset,
                     speech: end - onset,
                     lips: mouth.activity(onset - LIPS_BEFORE, end),
+                    send_only,
                 });
             }
         }

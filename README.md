@@ -54,12 +54,18 @@ mic → Silero VAD → speech start ─→ focus decision ───────�
 
 - **Trigger is sound**, the target is where you looked in the second before speaking (≥ 50%
   of the time on one pane), and lip movement says it is you. Clear lip movement focuses the
-  pane 0.27 s after you start; otherwise it waits until 0.5 s.
+  pane 0.27 s after you start; some movement, at 0.5 s; lips that still look still then are
+  judged over the whole utterance when it ends, so an "mm" before the words loses nothing.
+- **The target holds while you speak**: it is fixed at the onset, wherever your eyes go after.
+  Speech that resumes within 1.5 s of the last goes to the same pane.
 - **Voice check** against your enrolled voice print before anything is typed (own sentences
   0.80–0.88, other voices ~0; short phrases under 2 s pass at 0.15 if your lips moved).
 - **Typing is a paste, never followed by Enter.** Saying just "send" (Parakeet often hears
-  "sent") presses Enter, and only in an agent's pane (Claude Code, Codex, …), as Rex reports
-  the pane's foreground program. In a shell, Enter is never pressed for you.
+  "sent", "sand" or "second" when it is alone) presses Enter, and only in an agent's pane
+  (Claude Code, Codex, …), as Rex reports the pane's foreground program. In a shell, Enter is
+  never pressed for you. A sentence ending in its own "Send." is typed, then sent.
+- **"send" goes where your text went**: to the pane that last got text (within 15 s), even
+  while you look at the camera or another pane.
 - Measured: speech detected 0.27 s after it starts; Parakeet transcribes 3.4 s of speech in
   about 90 ms on the CPU and loads in about 1 s.
 

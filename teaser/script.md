@@ -39,8 +39,10 @@ Ideas to improvise from (each answer comes back in a few seconds):
 Rules that keep it working:
 
 - Keep looking at the pane while you talk: the pane is chosen from where you look just before you speak.
-- Say "send" on its own, after a full second of silence: run straight on, and it is typed as part of
-  the sentence instead of pressing Enter.
+- "send" presses Enter in the pane that just got your words, even if you're already looking at the
+  camera. Say it on its own, or as its own short sentence at the end ("…for that? Send.").
+- Once you've started a sentence, look wherever you like: it goes to the pane you looked at when
+  you began. Pausing to think (up to 1.5 s) keeps the rest in the same pane.
 - Short, plain words transcribe best ("bug fixes" came out as "bucks fixed").
 - If a line lands in the wrong pane, don't fix it mid-take. Finish, reset, and do another take.
 
