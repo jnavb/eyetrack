@@ -11,6 +11,8 @@ use objc2_foundation::{NSArray, NSDictionary, NSNumber, NSString};
 pub struct WindowInfo {
     pub pid: i32,
     pub owner: String,
+    /// The window's title (empty without the screen recording permission).
+    pub title: String,
     /// Window layer: 0 for normal app windows; menus, the dock and overlays are higher.
     pub layer: i64,
     /// x, y, width, height in global points (top-left origin of the main display).
@@ -57,9 +59,14 @@ pub fn on_screen() -> Vec<WindowInfo> {
             .and_then(|o| o.downcast::<NSString>().ok())
             .map(|s| s.to_string())
             .unwrap_or_default();
+        let title = get(&d, "kCGWindowName")
+            .and_then(|o| o.downcast::<NSString>().ok())
+            .map(|s| s.to_string())
+            .unwrap_or_default();
         out.push(WindowInfo {
             pid: number(&d, "kCGWindowOwnerPID").unwrap_or(0.0) as i32,
             owner,
+            title,
             layer: number(&d, "kCGWindowLayer").unwrap_or(0.0) as i64,
             bounds: ["X", "Y", "Width", "Height"].map(|k| number(&b, k).unwrap_or(0.0)),
         });

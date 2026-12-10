@@ -46,19 +46,58 @@ fn api(session: Option<&str>, method: &str, args: Option<&str>) -> Result<Value>
     Ok(serde_json::from_slice(&out.stdout)?)
 }
 
-/// The session the Rex app shows, and the app's process.
+/// The session the Rex app shows, and the app's process. With several sessions open in the app,
+/// the visible one is named at the end of the Rex window's title ("fish ~/dir - label"); if that
+/// can't be told apart, it is an error rather than a guess, so nothing is typed into the wrong
+/// session.
 fn app_session() -> Result<(String, i32)> {
     let v = api(None, "client.list", None)?;
     for c in v["clients"].as_array().into_iter().flatten() {
-        if c["info"]["kind"] == "app"
-            && c["connection_state"] == "connected"
-            && let Some(s) = c["session_ids"].get(0).and_then(Value::as_str)
-        {
-            let pid = c["principal"]["pid"].as_i64().unwrap_or(0) as i32;
-            return Ok((s.to_string(), pid));
+        if c["info"]["kind"] != "app" || c["connection_state"] != "connected" {
+            continue;
         }
+        let ids: Vec<&str> = c["session_ids"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        let pid = c["principal"]["pid"].as_i64().unwrap_or(0) as i32;
+        match ids.as_slice() {
+            [] => continue,
+            [only] => return Ok((only.to_string(), pid)),
+            _ => {}
+        }
+        let list = api(None, "session.list", None)?;
+        let labels: Vec<(&str, &str)> = list["sessions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| Some((s["session_id"].as_str()?, s["label"].as_str().unwrap_or(""))))
+            .filter(|(id, _)| ids.contains(id))
+            .collect();
+        let title = crate::windows::on_screen()
+            .into_iter()
+            .find(|w| w.pid == pid && w.layer == 0)
+            .map(|w| w.title)
+            .unwrap_or_default();
+        return visible_session(&title, &labels)
+            .map(|id| (id.to_string(), pid))
+            .with_context(|| {
+                format!("Rex shows {} sessions and its window title {title:?} names none of them", ids.len())
+            });
     }
     bail!("no Rex app is connected")
+}
+
+/// The session whose label ends the window title (after " - "); the longest such label wins, so
+/// "demo" doesn't match a window showing "teaser-demo".
+fn visible_session<'a>(title: &str, sessions: &[(&'a str, &str)]) -> Option<&'a str> {
+    sessions
+        .iter()
+        .filter(|(_, label)| !label.is_empty() && title.ends_with(&format!(" - {label}")))
+        .max_by_key(|(_, label)| label.len())
+        .map(|(id, _)| *id)
 }
 
 fn collect(node: &Value, labels: &Value, out: &mut Vec<Pane>) {
@@ -198,6 +237,16 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visible_session_comes_from_the_window_title() {
+        let s = [("s1", "laptop-specs"), ("s2", "teaser-demo"), ("s3", "demo")];
+        assert_eq!(visible_session("fish ~/fun/igruait - laptop-specs", &s), Some("s1"));
+        assert_eq!(visible_session("claude ~/fun/teaser-demo-project - teaser-demo", &s), Some("s2"));
+        assert_eq!(visible_session("fish ~ - demo", &s), Some("s3"));
+        assert_eq!(visible_session("", &s), None);
+        assert_eq!(visible_session("fish ~ - something-else", &s), None);
+    }
 
     #[test]
     fn parses_split_tree() {

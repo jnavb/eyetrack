@@ -14,7 +14,9 @@ pane (a date and a number of cups), the right one edits `REPORT.md` and shows it
 ## Before each take
 
 1. `scripts/teaser-reset.sh`: the project goes back to its baseline and each pane starts a fresh conversation.
-2. Show `teaser-demo` in the Rex app (not your work session).
+2. Show `teaser-demo` in the Rex app. You can start the recording from any pane or session: the tracker
+   uses the session the Rex window shows (named at the end of its title), and types nowhere if it
+   can't tell.
 3. Start recording:
    `cargo run --release -- --rex --fps 30 --teaser runs/teaser-takeN`
 4. Wait until the terminal prints `gaze tracking started`.
