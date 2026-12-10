@@ -83,8 +83,10 @@ const SEND_WORDS: &[&str] = &[
 ];
 
 /// A lone utterance that Parakeet makes of "send" (seen in takes: "Sand.", "Second."). Only a whole
-/// utterance counts, never the end of a sentence.
-const MISHEARD_SEND: &[&str] = &["sand", "second", "sense", "sends", "sent sent", "send send"];
+/// utterance counts, never the end of a sentence. "Centre." too, from take 4.
+const MISHEARD_SEND: &[&str] = &[
+    "sand", "second", "centre", "center", "sense", "sends", "sent sent", "send send",
+];
 
 /// A following utterance within this time continues the same text (joined with a space).
 const CONTINUE_WITHIN: Duration = Duration::from_secs(120);
@@ -289,6 +291,7 @@ mod tests {
         // Mishearings of a lone "send", seen in takes; only when alone.
         assert_eq!(action("Sand.", "claude", false), Action::Enter);
         assert_eq!(action("Second.", "claude", false), Action::Enter);
+        assert_eq!(action("Centre.", "claude", false), Action::Enter);
         assert_eq!(
             action("Take the second.", "claude", false),
             Action::Paste("Take the second.".into())
