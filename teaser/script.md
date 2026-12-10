@@ -34,7 +34,10 @@ Ideas to improvise from (each answer comes back in a few seconds):
 | 1 | the camera | nothing, 2 seconds |
 | 2 | a pane, for 1 second | say your line, a full second of silence, then "send" |
 | 3 | another pane | the same; two or three panes in all |
-| 4 | the camera | nothing, 2 seconds, then Ctrl-C in the recording terminal |
+| 4 | the camera | nothing, 2 seconds, then stop (below) |
+
+To stop: Ctrl-C in the terminal running the recording, or from any other terminal
+`scripts/teaser-stop.sh`, which does the same (tracker and screen recorder both stop and finish their files).
 
 Rules that keep it working:
 
