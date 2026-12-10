@@ -1,19 +1,25 @@
 # Teaser take: coffee vs code
 
-Rex session `teaser-demo`: three Claude Code panes in `~/fun/teaser-demo-project`.
+Rex session `teaser-demo`: three Claude Code panes, each primed with a role in a mock conversation about
+**Pulseboard**, a fictional SaaS for uptime monitoring and status pages (`teaser/primers/`). They answer in
+character, with plausible code and output, and touch no files, so you can improvise anything.
 
-| Pane | Agent's job |
-|---|---|
-| left | `clean.py`: loads and cleans the coffee log |
-| middle | `chart.py`: terminal bar chart and sparkline |
-| right | `REPORT.md`: findings |
+| Pane | Role | Opens with |
+|---|---|---|
+| left | backend engineer, alerting API | status: rule cooldowns done, webhook retries in progress, Slack buttons next |
+| middle | frontend engineer, dashboard | the `IncidentTimeline` component, with what's left on it |
+| right | release manager, version 2.4 | CI table (the incident-timeline integration test fails) and draft release notes |
 
-What each line shows on screen: the middle agent draws a second bar chart, the left one answers in its
-pane (a date and a number of cups), the right one edits `REPORT.md` and shows its new first line.
+Ideas to improvise from (each answer comes back in a few seconds):
+
+- left: "Finish the webhook retries and show me the test run."
+- middle: "Add the empty state and group the timeline by day."
+- right: "Triage the failing timeline test and tell the frontend what to fix."
+- right, at the end: "Ship 2.4."
 
 ## Before each take
 
-1. `scripts/teaser-reset.sh`: the project goes back to its baseline and each pane starts a fresh conversation.
+1. `scripts/teaser-reset.sh` (about 15 s): each pane starts a fresh conversation and is primed with its role.
 2. Show `teaser-demo` in the Rex app. You can start the recording from any pane or session: the tracker
    uses the session the Rex window shows (named at the end of its title), and types nowhere if it
    can't tell.
@@ -23,20 +29,19 @@ pane (a date and a number of cups), the right one edits `REPORT.md` and shows it
 
 ## The take (about 40 seconds)
 
-Speak normally, at your usual volume. Before saying "send", leave a short pause (half a second).
-
-| # | Look at | Say | Then |
-|---|---|---|---|
-| 1 | the camera | nothing, 2 seconds | |
-| 2 | middle pane, for 1 second | "Add a chart of bugs fixed by cups and run it." | pause, "send" |
-| 3 | left pane, for 1 second | "Which day did I drink the most coffee?" | pause, "send" |
-| 4 | right pane, for 1 second | "Put a one-line verdict at the top." | pause, "send" |
-| 5 | the camera | nothing, 2 seconds | Ctrl-C in the recording terminal |
+| # | Look at | Do |
+|---|---|---|
+| 1 | the camera | nothing, 2 seconds |
+| 2 | a pane, for 1 second | say your line, a full second of silence, then "send" |
+| 3 | another pane | the same; two or three panes in all |
+| 4 | the camera | nothing, 2 seconds, then Ctrl-C in the recording terminal |
 
 Rules that keep it working:
 
 - Keep looking at the pane while you talk: the pane is chosen from where you look just before you speak.
-- Say "send" on its own. It's what presses Enter, and only in agent panes.
+- Say "send" on its own, after a full second of silence: run straight on, and it is typed as part of
+  the sentence instead of pressing Enter.
+- Short, plain words transcribe best ("bug fixes" came out as "bucks fixed").
 - If a line lands in the wrong pane, don't fix it mid-take. Finish, reset, and do another take.
 
 ## After
