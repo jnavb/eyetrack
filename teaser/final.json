@@ -1,0 +1,6 @@
+{
+  "take": "runs/teaser-final",
+  "note": "Take 4 (recorded into teaser-take3, renamed). Cut removes the misheard \"Centre.\" and the glance back and forth.",
+  "cuts": [[18.4, 21.4]],
+  "clock": "seconds on the take's clock (events.jsonl, frames.jsonl, sync.json)"
+}
