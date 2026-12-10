@@ -1,4 +1,4 @@
-# Teaser take: coffee vs code
+# Teaser take: Pulseboard (mock SaaS)
 
 Rex session `teaser-demo`: three Claude Code panes, each primed with a role in a mock conversation about
 **Pulseboard**, a fictional SaaS for uptime monitoring and status pages (`teaser/primers/`). They answer in
