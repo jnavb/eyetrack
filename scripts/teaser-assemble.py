@@ -56,6 +56,8 @@ def main() -> None:
     ap.add_argument("--audio", action=argparse.BooleanOptionalAction, default=final.get("audio", True),
                     help="keep your voice (default: teaser/final.json's \"audio\", else yes)")
     ap.add_argument("--pip", type=int, default=360, help="size of your square in pip, pixels")
+    ap.add_argument("--overlay", help="transparent video for the corner window, on the cut timeline "
+                    "(e.g. captions.mov from scripts/teaser-captions.py)")
     ap.add_argument("--face", default="depth-face-cfr.mp4")
     ap.add_argument("--split", type=float, default=0.6, help="terminal's share of the width")
     ap.add_argument("--size", default="1920x1080")
@@ -161,12 +163,15 @@ def assemble_pip(a, take: Path, W: int, H: int, xs: list[float], spans, cam_t0: 
             + cut_filter(spans, "S", "scr", scr_t0) + cut_filter(spans, "F", "face", cam_t0)
             + ("[5:a]anull[mic];" + cut_filter(spans, "A", "mic", cam_t0, audio=True) if a.audio else "")
             + f"[S][3:v]overlay={x - 2 * blur}:{y - 2 * blur + 12}:shortest=1[b0];"
-            f"[b0][F]overlay={x}:{y}:shortest=1[b1];[b1][4:v]overlay={x}:{y}:shortest=1,format=yuv420p[v]"
+            f"[b0][F]overlay={x}:{y}:shortest=1[b1];"
+            + (f"[b1][6:v]overlay={x}:{y}:eof_action=pass[b2];" if a.overlay else "[b1]null[b2];")
+            + f"[b2][4:v]overlay={x}:{y}:shortest=1,format=yuv420p[v]"
         )
         cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                "-i", str(take / "screen.mp4"), "-i", str(take / a.face),
                "-loop", "1", "-i", str(mask), "-loop", "1", "-i", str(shadow), "-loop", "1", "-i", str(edge),
-               "-i", str(take / "take.mp4"), "-filter_complex", fc,
+               "-i", str(take / "take.mp4"), *(["-i", str(take / a.overlay)] if a.overlay else []),
+               "-filter_complex", fc,
                "-map", "[v]", *(["-map", "[A]", "-c:a", "aac", "-b:a", "192k"] if a.audio else ["-an"]),
                "-c:v", "h264_videotoolbox", "-b:v", "20M", str(a.out)]
         subprocess.run(cmd, check=True)
