@@ -65,8 +65,6 @@ In the preview, `M` toggles the face mesh, `S` saves `snapshot.ppm`, and `Esc` o
 
 ## Look and talk (`--rex`)
 
-![Look and talk in 7 seconds: you look at the right pane and ask for a change; the caption shows your words while the mouth box says you're speaking](docs/teaser-loop.gif)
-
 One process, decoupled stages joined by timestamped events:
 
 ```
