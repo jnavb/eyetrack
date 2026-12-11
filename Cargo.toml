@@ -2,6 +2,8 @@
 name = "eyetrack"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
+description = "Webcam eye tracking for Apple Silicon Macs, with look-and-talk dictation into terminal panes"
 
 [dependencies]
 anyhow = "1"
