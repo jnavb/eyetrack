@@ -3,9 +3,10 @@
 Webcam eye tracking in Rust for Apple Silicon Macs, with **look-and-talk**: look at a terminal
 pane, speak, and your words are typed into it. Say "send" and they're sent.
 
-[![eyetrack teaser: three Claude Code panes in a terminal; the one you look at gets your words, with your depth-map silhouette, eye and mouth detection and captions in the corner](docs/teaser-poster.jpg)](docs/teaser.mp4)
+https://github.com/user-attachments/assets/77dd1155-b621-4d5f-bcc0-e6fe9f0f7f40
 
-*Click for the 32-second teaser: one unedited take, three AI agents, no hands.*
+*The 32-second teaser: one take, three AI agents, no hands. The pane you look at gets your words.
+(Not playing? [Download it](docs/teaser.mp4).)*
 
 - **Gaze from an ordinary webcam:** 2.1–2.7° mean error after a 1-minute calibration (best
   2.07°), measured on validation points never used for fitting. 8.6 ms per frame.
@@ -63,6 +64,8 @@ cargo run --release -- --help
 In the preview, `M` toggles the face mesh, `S` saves `snapshot.ppm`, and `Esc` or `Q` quits.
 
 ## Look and talk (`--rex`)
+
+![Look and talk in 7 seconds: you look at the right pane and ask for a change; the caption shows your words while the mouth box says you're speaking](docs/teaser-loop.gif)
 
 One process, decoupled stages joined by timestamped events:
 
