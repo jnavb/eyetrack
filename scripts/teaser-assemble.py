@@ -53,6 +53,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("out", nargs="?", type=Path)
     ap.add_argument("--layout", choices=["pip", "side"], default="pip")
+    ap.add_argument("--audio", action=argparse.BooleanOptionalAction, default=final.get("audio", True),
+                    help="keep your voice (default: teaser/final.json's \"audio\", else yes)")
     ap.add_argument("--pip", type=int, default=360, help="size of your square in pip, pixels")
     ap.add_argument("--face", default="depth-face-cfr.mp4")
     ap.add_argument("--split", type=float, default=0.6, help="terminal's share of the width")
@@ -106,8 +108,8 @@ def main() -> None:
         fc = (
             f"[0:v]scale={lw}:{lh}:flags=lanczos,format=rgba[sv];[sv][2:v]alphamerge[scr];"
             f"[1:v]crop={cw}:1080:{cx:.0f}:0,scale={rw}:{lh}:flags=lanczos,format=rgba[fv];[fv][3:v]alphamerge[face];"
-            + "[4:a]anull[mic];"
-            + cut("S", "scr", scr_t0) + cut("F", "face", cam_t0) + cut("A", "mic", cam_t0, audio=True)
+            + cut("S", "scr", scr_t0) + cut("F", "face", cam_t0)
+            + ("[4:a]anull[mic];" + cut("A", "mic", cam_t0, audio=True) if a.audio else "")
             + f"color=c={a.bg}:s={W}x{H}:r=30[bg];[bg][S]overlay={lx}:{y}:shortest=1[b1];"
             f"[b1][F]overlay={rx}:{y}:shortest=1,format=yuv420p[v]"
         )
@@ -117,8 +119,8 @@ def main() -> None:
                "-i", str(take / "screen.mp4"), "-i", str(face), "-loop", "1", "-i", str(lm), "-loop", "1", "-i", str(rm),
                "-i", str(take / "take.mp4"),
                "-filter_complex", fc,
-               "-map", "[v]", "-map", "[A]", "-c:v", "h264_videotoolbox", "-b:v", "20M", "-c:a", "aac", "-b:a", "192k",
-               str(a.out)]
+               "-map", "[v]", *(["-map", "[A]", "-c:a", "aac", "-b:a", "192k"] if a.audio else ["-an"]),
+               "-c:v", "h264_videotoolbox", "-b:v", "20M", str(a.out)]
         subprocess.run(cmd, check=True)
     kept = sum(e - s for s, e in spans)
     print(f"{a.out}: {W}x{H}, terminal {lw}x{lh} at ({lx},{y}), you {rw}x{lh} at ({rx},{y}), "
@@ -156,9 +158,8 @@ def assemble_pip(a, take: Path, W: int, H: int, xs: list[float], spans, cam_t0: 
         fc = (
             f"[0:v]scale={W}:{H}:flags=lanczos[scr];"
             f"[1:v]crop={side}:{side}:{cx:.0f}:40,scale={p}:{p}:flags=lanczos,format=rgba[fv];[fv][2:v]alphamerge[face];"
-            "[5:a]anull[mic];"
             + cut_filter(spans, "S", "scr", scr_t0) + cut_filter(spans, "F", "face", cam_t0)
-            + cut_filter(spans, "A", "mic", cam_t0, audio=True)
+            + ("[5:a]anull[mic];" + cut_filter(spans, "A", "mic", cam_t0, audio=True) if a.audio else "")
             + f"[S][3:v]overlay={x - 2 * blur}:{y - 2 * blur + 12}:shortest=1[b0];"
             f"[b0][F]overlay={x}:{y}:shortest=1[b1];[b1][4:v]overlay={x}:{y}:shortest=1,format=yuv420p[v]"
         )
@@ -166,8 +167,8 @@ def assemble_pip(a, take: Path, W: int, H: int, xs: list[float], spans, cam_t0: 
                "-i", str(take / "screen.mp4"), "-i", str(take / a.face),
                "-loop", "1", "-i", str(mask), "-loop", "1", "-i", str(shadow), "-loop", "1", "-i", str(edge),
                "-i", str(take / "take.mp4"), "-filter_complex", fc,
-               "-map", "[v]", "-map", "[A]", "-c:v", "h264_videotoolbox", "-b:v", "20M", "-c:a", "aac", "-b:a", "192k",
-               str(a.out)]
+               "-map", "[v]", *(["-map", "[A]", "-c:a", "aac", "-b:a", "192k"] if a.audio else ["-an"]),
+               "-c:v", "h264_videotoolbox", "-b:v", "20M", str(a.out)]
         subprocess.run(cmd, check=True)
     kept = sum(e - s for s, e in spans)
     print(f"{a.out}: {W}x{H}, terminal full frame, you {p}x{p} at ({x},{y}), {kept:.1f} s after {len(spans) - 1} cut(s)")
