@@ -5,6 +5,7 @@
 """Captions and the mouth detection box for the corner window of the PiP teaser, as a transparent
 video on the final (cut) timeline: overlay it on the window in scripts/teaser-assemble.py.
 
+- Whenever your face is tracked: a green box around each eye, tagged "eye".
 - While you speak: a red box around your mouth (from the recorded lip landmarks), tagged
   "mouth · speaking".
 - From each utterance's start until 0.8 s after its end: the transcript, centred on a dark
@@ -24,10 +25,14 @@ from PIL import Image, ImageDraw, ImageFont
 REPO = Path(__file__).resolve().parent.parent
 FPS = 30
 HOLD, FADE_IN, FADE_OUT = 0.8, 0.15, 0.25
-RED = (255, 40, 40)
+RED, GREEN = (255, 40, 40), (0, 230, 0)
 SF = "/System/Library/Fonts/SFNS.ttf"
 MONO = "/System/Library/Fonts/SFNSMono.ttf"
 LIPS = (61, 291, 0, 17)  # mouth corners, upper and lower lip centre
+EYES = (  # eye contours (subject's right eye, then left)
+    (33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246),
+    (263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466),
+)
 
 
 def font(path: str, size: int, style: bytes) -> ImageFont.FreeTypeFont:
@@ -108,6 +113,14 @@ def main() -> None:
         ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba",
          "-s", f"{P}x{P}", "-r", str(FPS), "-i", "-", "-c:v", "qtrle", str(a.out)], stdin=subprocess.PIPE)
     box = None  # smoothed mouth box
+    eye_boxes: list = [None, None]
+
+    def tagged(d, rect, colour, label, ink):
+        x0, y0, x1, y1 = rect
+        d.rectangle((x0, y0, x1, y1), outline=colour, width=2)
+        tw = d.textlength(label, font=f_tag)
+        d.rectangle((x0 - 1, y0 - 20, x0 + tw + 10, y0), fill=colour)
+        d.text((x0 + 5, y0 - 17), label, font=f_tag, fill=ink)
     fi = 0
     for n in range(round(total * FPS)):
         # Output time → take clock.
@@ -124,17 +137,23 @@ def main() -> None:
                 fi += 1
             speaking = any(s <= t <= e for s, e, _ in says)
             face = frames[fi].get("face")
+            if face:
+                for j, eye in enumerate(EYES):
+                    pts = [to_win(*face[i]) for i in eye]
+                    xs_, ys_ = [p[0] for p in pts], [p[1] for p in pts]
+                    w, h = max(xs_) - min(xs_), max(ys_) - min(ys_)
+                    target = (min(xs_) - 0.25 * w, min(ys_) - 0.9 * h, max(xs_) + 0.25 * w, max(ys_) + 0.9 * h)
+                    prev = eye_boxes[j]
+                    eye_boxes[j] = target if prev is None else tuple(0.6 * b + 0.4 * c for b, c in zip(prev, target))
+                    tagged(d, eye_boxes[j], GREEN, "eye", (0, 0, 0))
+            else:
+                eye_boxes = [None, None]
             if speaking and face:
                 pts = [to_win(*face[i]) for i in LIPS]
                 target = (min(p[0] for p in pts) - 12, min(p[1] for p in pts) - 8,
                           max(p[0] for p in pts) + 12, max(p[1] for p in pts) + 8)
                 box = target if box is None else tuple(0.6 * b + 0.4 * c for b, c in zip(box, target))
-                x0, y0, x1, y1 = box
-                d.rectangle((x0, y0, x1, y1), outline=RED, width=2)
-                tag = "mouth · speaking"
-                tw = d.textlength(tag, font=f_tag)
-                d.rectangle((x0 - 1, y0 - 20, x0 + tw + 10, y0), fill=RED)
-                d.text((x0 + 5, y0 - 17), tag, font=f_tag, fill="white")
+                tagged(d, box, RED, "mouth · speaking", "white")
             else:
                 box = None
             for s, e, text in says:
